@@ -92,7 +92,7 @@ export default function CreateIncidentPage({ navigate }) {
                 maxLength={60}
                 value={organizerName}
                 onChange={(e) => setOrganizerName(e.target.value)}
-                placeholder="e.g. Capt. Sarah Rao"
+                placeholder="Enter your name"
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
               />
             </div>
@@ -123,7 +123,7 @@ export default function CreateIncidentPage({ navigate }) {
                 maxLength={140}
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="e.g. Warehouse Sector 4 Fire Response"
+                placeholder="Enter incident name"
                 className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white focus:border-sky-500 focus:outline-none"
               />
             </div>

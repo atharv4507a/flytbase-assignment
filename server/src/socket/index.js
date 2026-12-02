@@ -117,7 +117,15 @@ export function createSocketServer(httpServer, { collaborationService } = {}) {
         );
         const input = parseWithSchema(chatMessageSchema, payload);
         const result = await collaborationService.createMessage({ incident, participant, input });
-        for (const room of result.rooms) io.to(room).emit('chat:message', result.message);
+        const injectChatBroadcastBug =
+  process.env.INJECT_CHAT_BROADCAST_BUG === 'true' &&
+  process.env.NODE_ENV !== 'production';
+
+if (!injectChatBroadcastBug) {
+  for (const room of result.rooms) {
+    io.to(room).emit('chat:message', result.message);
+  }
+}
         if (typeof ack === 'function') ack({ ok: true, message: result.message });
       } catch (error) {
         if (typeof ack === 'function') {

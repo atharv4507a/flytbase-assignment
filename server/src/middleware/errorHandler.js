@@ -9,6 +9,14 @@ export function notFoundHandler(req, res) {
 }
 
 export function errorHandler(err, _req, res, _next) {
+  if (err?.type === 'entity.too.large' || err?.status === 413) {
+    res.status(413).json({
+      error: 'Request body is too large.',
+      code: 'PAYLOAD_TOO_LARGE',
+    });
+    return;
+  }
+
   if (err instanceof AppError) {
     const body = {
       error: err.message,

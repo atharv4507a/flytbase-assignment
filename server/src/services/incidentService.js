@@ -1,11 +1,14 @@
 import { Incident, Participant, TimelineEvent } from '../models/index.js';
 import { AppError } from '../utils/errors.js';
+import { getParticipantLocationFreshness } from './participantLocationService.js';
 import { generateSecureToken, hashToken, pickParticipantColor } from '../utils/tokens.js';
 import {
+  atomicallyClaimInvite,
   createInviteRecord,
+  finalizeConsumedInvite,
   listInvitesForIncident,
+  releaseConsumedInvite,
   revokeAllIncidentInvites,
-  validateInviteToken,
 } from './inviteService.js';
 
 export async function createIncidentWithOrganizer({
@@ -68,44 +71,52 @@ export async function createIncidentWithOrganizer({
 }
 
 export async function joinIncidentByInvite({ rawToken, displayName, responderTag }) {
-  const { invite, incident } = await validateInviteToken(rawToken);
+  const { invite, incident } = await atomicallyClaimInvite({ rawToken });
 
-  const existingCount = await Participant.countDocuments({ incidentId: incident._id });
-  const sessionToken = generateSecureToken();
-  const sessionTokenHash = hashToken(sessionToken);
+  let participant;
+  try {
+    const existingCount = await Participant.countDocuments({ incidentId: incident._id });
+    const sessionToken = generateSecureToken();
+    const sessionTokenHash = hashToken(sessionToken);
 
-  const participant = await Participant.create({
-    incidentId: incident._id,
-    inviteLinkId: invite._id,
-    displayName,
-    role: 'RESPONDER',
-    responderTag: responderTag || 'Responder',
-    color: pickParticipantColor(existingCount),
-    sessionTokenHash,
-    connectionState: 'LIVE',
-    locationState: 'UNAVAILABLE',
-  });
+    participant = await Participant.create({
+      incidentId: incident._id,
+      inviteLinkId: invite._id,
+      displayName,
+      role: 'RESPONDER',
+      responderTag: responderTag || 'Responder',
+      color: pickParticipantColor(existingCount),
+      sessionTokenHash,
+      connectionState: 'LIVE',
+      locationState: 'UNAVAILABLE',
+    });
 
-  invite.useCount += 1;
-  await invite.save();
+    await TimelineEvent.create({
+      incidentId: incident._id,
+      actorId: participant._id,
+      actorName: participant.displayName,
+      eventType: 'PARTICIPANT_JOINED',
+      summary: `${participant.displayName} (${participant.responderTag || 'Responder'}) joined the incident.`,
+      metadata: {
+        role: participant.role,
+        responderTag: participant.responderTag,
+      },
+    });
 
-  await TimelineEvent.create({
-    incidentId: incident._id,
-    actorId: participant._id,
-    actorName: participant.displayName,
-    eventType: 'PARTICIPANT_JOINED',
-    summary: `${participant.displayName} (${participant.responderTag || 'Responder'}) joined the incident.`,
-    metadata: {
-      role: participant.role,
-      responderTag: participant.responderTag,
-    },
-  });
+    await finalizeConsumedInvite(invite._id, participant._id);
 
-  return {
-    incident: incident.toJSON(),
-    participant: participant.toJSON(),
-    sessionToken,
-  };
+    return {
+      incident: incident.toJSON(),
+      participant: participant.toJSON(),
+      sessionToken,
+    };
+  } catch (error) {
+    if (participant?._id) {
+      await Participant.deleteOne({ _id: participant._id, incidentId: incident._id });
+    }
+    await releaseConsumedInvite(invite._id);
+    throw error;
+  }
 }
 
 export async function getIncidentDashboard({ incident, participant }) {
@@ -120,7 +131,12 @@ export async function getIncidentDashboard({ incident, participant }) {
   return {
     incident: incident.toJSON(),
     currentParticipant: participant.toJSON(),
-    participants: participants.map((p) => p.toJSON()),
+    participants: participants.map((p) => {
+      const participantView = p.toJSON();
+      participantView.locationState = getParticipantLocationFreshness(p);
+      if (!p.isLocationSharing) participantView.lastLocation = null;
+      return participantView;
+    }),
     invites,
     timelineEvents: timelineEvents.map((ev) => ev.toJSON()),
     readOnly: incident.status === 'CLOSED',
@@ -138,6 +154,11 @@ export async function closeIncidentByOrganizer({ incident, organizer }) {
   incident.closedByParticipantId = organizer._id;
   await incident.save();
 
+  const stoppedLocationShares = await Participant.updateMany(
+    { incidentId: incident._id, isLocationSharing: true },
+    { $set: { isLocationSharing: false, locationState: 'UNAVAILABLE', lastLocation: null } },
+  );
+
   const revokedInvitesCount = await revokeAllIncidentInvites(incident._id, closedAt);
 
   const timelineEvent = await TimelineEvent.create({
@@ -149,6 +170,7 @@ export async function closeIncidentByOrganizer({ incident, organizer }) {
     metadata: {
       closedAt,
       revokedInvitesCount,
+      stoppedLocationShares: stoppedLocationShares.modifiedCount ?? 0,
     },
   });
 

@@ -46,6 +46,20 @@ const inviteLinkSchema = new Schema(
       default: 0,
       min: 0,
     },
+    isConsumed: {
+      type: Boolean,
+      default: false,
+      required: true,
+    },
+    consumedAt: {
+      type: Date,
+      default: null,
+    },
+    consumedByParticipantId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Participant',
+      default: null,
+    },
   },
   createSafeSchemaOptions({ collection: 'invite_links' }, ['tokenHash']),
 );

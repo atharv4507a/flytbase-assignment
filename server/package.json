@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "node --watch src/index.js",
     "start": "node src/index.js",
+    "test": "node --test",
     "check": "node -e \"import('node:fs').then(async fs => { const { execFileSync } = await import('node:child_process'); const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? walk(d + '/' + e.name) : e.name.endsWith('.js') ? [d + '/' + e.name] : []); for (const f of walk('src')) execFileSync(process.execPath, ['--check', f], { stdio: 'inherit' }); })\""
   },
   "dependencies": {
@@ -15,6 +16,7 @@
     "express": "^4.21.2",
     "mongoose": "^8.10.0",
     "socket.io": "^4.8.1",
+    "socket.io-client": "^4.8.1",
     "zod": "^3.24.2"
   }
 }

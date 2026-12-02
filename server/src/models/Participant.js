@@ -13,6 +13,10 @@ const participantLocationSchema = new Schema(
       min: 0,
       default: null,
     },
+    sourceTimestamp: {
+      type: Date,
+      default: null,
+    },
     source: {
       type: String,
       enum: ['GPS', 'SIMULATED'],
@@ -75,6 +79,11 @@ const participantSchema = new Schema(
     lastLocation: {
       type: participantLocationSchema,
       default: null,
+    },
+    isLocationSharing: {
+      type: Boolean,
+      default: false,
+      required: true,
     },
     lastSeenAt: {
       type: Date,

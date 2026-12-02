@@ -15,6 +15,23 @@ const chatMessageSchema = new Schema(
       ref: 'Participant',
       required: [true, 'senderId is required for chat messages.'],
     },
+    senderName: {
+      type: String,
+      required: [true, 'senderName is required for chat messages.'],
+      trim: true,
+      maxlength: [80, 'senderName cannot exceed 80 characters.'],
+    },
+    recipientId: {
+      type: Schema.Types.ObjectId,
+      ref: 'Participant',
+      default: null,
+    },
+    recipientName: {
+      type: String,
+      trim: true,
+      maxlength: [80, 'recipientName cannot exceed 80 characters.'],
+      default: null,
+    },
     text: {
       type: String,
       trim: true,
@@ -40,6 +57,7 @@ chatMessageSchema.pre('validate', function ensureTextOrMedia(next) {
 });
 
 chatMessageSchema.index({ incidentId: 1, createdAt: 1 });
+chatMessageSchema.index({ incidentId: 1, recipientId: 1, createdAt: 1 });
 
 export const ChatMessage =
   mongoose.models.ChatMessage || mongoose.model('ChatMessage', chatMessageSchema);

@@ -6,8 +6,11 @@ import { healthRouter } from './routes/health.js';
 import { incidentsRouter } from './routes/incidents.js';
 import { invitesRouter } from './routes/invites.js';
 
-export function createApp() {
+export function createApp({ droneAssociationService, participantLocationService, collaborationService } = {}) {
   const app = express();
+  app.locals.droneAssociationService = droneAssociationService;
+  app.locals.participantLocationService = participantLocationService;
+  app.locals.collaborationService = collaborationService;
 
   app.use(
     cors({

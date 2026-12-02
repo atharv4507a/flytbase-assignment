@@ -71,7 +71,7 @@ export default function InviteManager({
         <div>
           <h2 className="text-base font-semibold text-white">Invite Link Management</h2>
           <p className="text-xs text-slate-400">
-            Tokens are SHA-256 hashed server-side; raw invite URLs are shown only once at creation.
+            Tokens are SHA-256 hashed server-side. Each invite URL can be used successfully once.
           </p>
         </div>
         {readOnly && <StatusPill value="CLOSED" label="Locked (Closed)" />}
@@ -158,9 +158,11 @@ export default function InviteManager({
                 </div>
                 <p className="text-xs text-slate-400">
                   Joins: {inv.useCount} • Created {new Date(inv.createdAt).toLocaleString()}
-                  {inv.expiresAt
-                    ? ` • Expires ${new Date(inv.expiresAt).toLocaleString()}`
-                    : ' • No expiry'}
+                  {inv.status === 'CONSUMED' && inv.consumedAt
+                    ? ` • Consumed ${new Date(inv.consumedAt).toLocaleString()}`
+                    : inv.expiresAt
+                      ? ` • Expires ${new Date(inv.expiresAt).toLocaleString()}`
+                      : ' • No expiry'}
                 </p>
               </div>
               {!readOnly && inv.status === 'ACTIVE' && (

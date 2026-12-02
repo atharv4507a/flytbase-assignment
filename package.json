@@ -10,7 +10,8 @@
   "scripts": {
     "dev": "concurrently -n SERVER,CLIENT -c cyan,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run check -w shared && npm run check -w server && npm run build -w client",
-    "check": "npm run check -w shared && npm run check -w server"
+    "check": "npm run check -w shared && npm run check -w server",
+    "test": "npm run test -w server"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

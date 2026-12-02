@@ -10,7 +10,7 @@ export class ApiError extends Error {
   }
 }
 
-async function requestJson(path, { method = 'GET', body, token } = {}) {
+async function requestJson(path, { method = 'GET', body, token, keepalive = false } = {}) {
   const headers = {};
   if (body !== undefined) {
     headers['Content-Type'] = 'application/json';
@@ -23,6 +23,7 @@ async function requestJson(path, { method = 'GET', body, token } = {}) {
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
+    keepalive,
   });
 
   const data = await response.json().catch(() => ({}));
@@ -89,3 +90,97 @@ export function closeIncident(incidentId, token) {
     token,
   });
 }
+
+export function fetchAvailableDrones(incidentId, token) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/drones/available`, {
+    token,
+  });
+}
+
+export function associateDrone(incidentId, deviceId, token) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/drones`, {
+    method: 'POST',
+    body: { deviceId },
+    token,
+  });
+}
+
+export function disassociateDrone(incidentId, deviceId, token) {
+  return requestJson(
+    `/api/incidents/${encodeURIComponent(incidentId)}/drones/${encodeURIComponent(deviceId)}`,
+    { method: 'DELETE', token },
+  );
+}
+
+export function startParticipantLocationSharing(incidentId, location, token) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/location/share`, {
+    method: 'POST',
+    body: location,
+    token,
+  });
+}
+
+export function updateParticipantLocation(incidentId, location, token) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/location`, {
+    method: 'PUT',
+    body: location,
+    token,
+  });
+}
+
+export function stopParticipantLocationSharing(incidentId, token, { keepalive = false } = {}) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/location/share`, {
+    method: 'DELETE',
+    token,
+    keepalive,
+  });
+}
+
+export function fetchCollaboration(incidentId, token) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/collaboration`, { token });
+}
+
+export async function uploadIncidentMedia(incidentId, file, token) {
+  const response = await fetch(`${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/media`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': file.type,
+      'X-File-Name': encodeURIComponent(file.name),
+    },
+    body: file,
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new ApiError(response.status, data.error || 'Media upload failed.', data.code || 'MEDIA_UPLOAD_FAILED');
+  }
+  return data.media;
+}
+
+export async function fetchIncidentMediaObjectUrl(incidentId, mediaId, token) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/incidents/${encodeURIComponent(incidentId)}/media/${encodeURIComponent(mediaId)}/content`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  );
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, data.error || 'Media is unavailable.', data.code || 'MEDIA_UNAVAILABLE');
+  }
+  return URL.createObjectURL(await response.blob());
+}
+
+export function createIncidentAnnotation(incidentId, input, token) {
+  return requestJson(`/api/incidents/${encodeURIComponent(incidentId)}/annotations`, {
+    method: 'POST',
+    body: input,
+    token,
+  });
+}
+
+export function removeIncidentAnnotation(incidentId, annotationId, token) {
+  return requestJson(
+    `/api/incidents/${encodeURIComponent(incidentId)}/annotations/${encodeURIComponent(annotationId)}`,
+    { method: 'DELETE', token },
+  );
+}
+

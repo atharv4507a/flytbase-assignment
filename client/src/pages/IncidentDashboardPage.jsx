@@ -1,13 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import { closeIncident, fetchIncidentDashboard } from '../lib/api.js';
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import {
+  closeIncident,
+  createIncidentAnnotation,
+  fetchCollaboration,
+  fetchIncidentDashboard,
+  removeIncidentAnnotation,
+} from '../lib/api.js';
 import {
   getIncidentSession,
   updateRecentIncidentStatus,
 } from '../lib/session.js';
 import InviteManager from '../components/InviteManager.jsx';
 import StatusPill from '../components/StatusPill.jsx';
+import DroneAssociationPanel from '../components/DroneAssociationPanel.jsx';
+import ParticipantLocationControl from '../components/ParticipantLocationControl.jsx';
+import CollaborationPanel from '../components/CollaborationPanel.jsx';
 
-export default function IncidentDashboardPage({ incidentId, initialInviteUrl, navigate }) {
+const IncidentMap = lazy(() => import('../components/IncidentMap.jsx'));
+
+function appendUnique(items, item) {
+  return items.some((existing) => existing.id === item.id) ? items : [...items, item];
+}
+
+export default function IncidentDashboardPage({ incidentId, initialInviteUrl, navigate, socket, realtimeReady }) {
   const session = getIncidentSession(incidentId);
   const sessionToken = session?.sessionToken || null;
 
@@ -16,6 +31,7 @@ export default function IncidentDashboardPage({ incidentId, initialInviteUrl, na
   const [error, setError] = useState(null);
   const [confirmClose, setConfirmClose] = useState(false);
   const [closing, setClosing] = useState(false);
+  const [collaboration, setCollaboration] = useState({ chatMessages: [], mediaAssets: [], annotations: [] });
 
   const loadDashboard = useCallback(async () => {
     if (!sessionToken) {
@@ -36,10 +52,86 @@ export default function IncidentDashboardPage({ incidentId, initialInviteUrl, na
     }
   }, [incidentId, sessionToken]);
 
+  const loadCollaboration = useCallback(async () => {
+    if (!sessionToken) return;
+    try {
+      const data = await fetchCollaboration(incidentId, sessionToken);
+      setCollaboration(data);
+    } catch (err) {
+      setError(err.message || 'Unable to load incident collaboration history.');
+    }
+  }, [incidentId, sessionToken]);
+
   useEffect(() => {
     setLoading(true);
     loadDashboard();
-  }, [loadDashboard]);
+    loadCollaboration();
+  }, [loadDashboard, loadCollaboration]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    let hasConnected = false;
+    const handleConnect = () => {
+      if (hasConnected) {
+        void loadDashboard();
+        void loadCollaboration();
+      }
+      hasConnected = true;
+    };
+    socket.on('connect', handleConnect);
+    return () => socket.off('connect', handleConnect);
+  }, [loadCollaboration, loadDashboard, socket]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleChatMessage = (message) => {
+      if (message?.incidentId !== incidentId) return;
+      setCollaboration((current) => ({
+        ...current,
+        chatMessages: appendUnique(current.chatMessages, message),
+      }));
+    };
+    const handleMediaShared = (asset) => {
+      if (asset?.incidentId !== incidentId) return;
+      setCollaboration((current) => ({
+        ...current,
+        mediaAssets: appendUnique(current.mediaAssets, asset),
+      }));
+    };
+    const handleAnnotationCreated = (event) => {
+      if (event?.incidentId !== incidentId || !event.annotation) return;
+      setCollaboration((current) => ({
+        ...current,
+        annotations: appendUnique(current.annotations, event.annotation),
+      }));
+    };
+    const handleAnnotationRemoved = (event) => {
+      if (event?.incidentId !== incidentId) return;
+      setCollaboration((current) => ({
+        ...current,
+        annotations: current.annotations.filter((item) => item.id !== event.id),
+      }));
+    };
+    socket.on('chat:message', handleChatMessage);
+    socket.on('media:shared', handleMediaShared);
+    socket.on('annotation:created', handleAnnotationCreated);
+    socket.on('annotation:removed', handleAnnotationRemoved);
+    return () => {
+      socket.off('chat:message', handleChatMessage);
+      socket.off('media:shared', handleMediaShared);
+      socket.off('annotation:created', handleAnnotationCreated);
+      socket.off('annotation:removed', handleAnnotationRemoved);
+    };
+  }, [incidentId, socket]);
+
+  useEffect(() => {
+    if (!socket) return undefined;
+    const handleIncidentClosed = (event) => {
+      if (event?.incidentId === incidentId) void loadDashboard();
+    };
+    socket.on('incident:closed', handleIncidentClosed);
+    return () => socket.off('incident:closed', handleIncidentClosed);
+  }, [incidentId, loadDashboard, socket]);
 
   async function handleCloseIncident() {
     if (!sessionToken || closing) return;
@@ -54,6 +146,32 @@ export default function IncidentDashboardPage({ incidentId, initialInviteUrl, na
       setError(err.message || 'Failed to close incident.');
     } finally {
       setClosing(false);
+    }
+  }
+
+  async function handleCreateAnnotation(input) {
+    try {
+      const { annotation } = await createIncidentAnnotation(incidentId, input, sessionToken);
+      setCollaboration((current) => ({
+        ...current,
+        annotations: appendUnique(current.annotations, annotation),
+      }));
+    } catch (err) {
+      setError(err.message || 'Unable to save map annotation.');
+      throw err;
+    }
+  }
+
+  async function handleRemoveAnnotation(annotationId) {
+    try {
+      await removeIncidentAnnotation(incidentId, annotationId, sessionToken);
+      setCollaboration((current) => ({
+        ...current,
+        annotations: current.annotations.filter((item) => item.id !== annotationId),
+      }));
+    } catch (err) {
+      setError(err.message || 'Unable to remove map annotation.');
+      throw err;
     }
   }
 
@@ -183,6 +301,45 @@ export default function IncidentDashboardPage({ incidentId, initialInviteUrl, na
         )}
       </section>
 
+      <ParticipantLocationControl
+        incidentId={incident.id}
+        sessionToken={sessionToken}
+        readOnly={readOnly}
+        initiallySharing={currentParticipant.isLocationSharing}
+      />
+
+      <Suspense fallback={<div className="rounded-xl border border-slate-800 bg-slate-900/60 p-6 text-sm text-slate-400">Loading incident map...</div>}>
+        <IncidentMap
+          incident={incident}
+          drones={dashboard.drones || []}
+          participants={participants}
+          annotations={collaboration.annotations}
+          currentParticipant={currentParticipant}
+          isOwner={isOrganizer}
+          readOnly={readOnly}
+          onCreateAnnotation={handleCreateAnnotation}
+          onRemoveAnnotation={handleRemoveAnnotation}
+          socket={socket}
+          realtimeReady={realtimeReady}
+        />
+      </Suspense>
+
+      <CollaborationPanel
+        incidentId={incident.id}
+        sessionToken={sessionToken}
+        socket={socket}
+        currentParticipant={currentParticipant}
+        participants={participants}
+        messages={collaboration.chatMessages}
+        mediaAssets={collaboration.mediaAssets}
+        readOnly={readOnly}
+        onMessage={(message) => setCollaboration((current) => ({
+          ...current,
+          chatMessages: appendUnique(current.chatMessages, message),
+        }))}
+        onMediaUploaded={loadCollaboration}
+      />
+
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-6">
           <div className="flex items-center justify-between">
@@ -255,6 +412,16 @@ export default function IncidentDashboardPage({ incidentId, initialInviteUrl, na
           </div>
         </section>
       </div>
+
+      <DroneAssociationPanel
+        incidentId={incident.id}
+        sessionToken={sessionToken}
+        participant={currentParticipant}
+        drones={dashboard.drones || []}
+        readOnly={readOnly}
+        socket={socket}
+        onDronesChanged={loadDashboard}
+      />
 
       {isOrganizer && (
         <InviteManager

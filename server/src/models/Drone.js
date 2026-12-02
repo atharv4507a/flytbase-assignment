@@ -23,6 +23,11 @@ const droneSchema = new Schema(
       ref: 'Incident',
       required: [true, 'incidentId is required for a drone.'],
     },
+    simulatorDeviceId: {
+      type: String,
+      trim: true,
+      default: undefined,
+    },
     callsign: {
       type: String,
       required: [true, 'Drone callsign is required.'],
@@ -71,5 +76,9 @@ const droneSchema = new Schema(
 );
 
 droneSchema.index({ incidentId: 1, callsign: 1 }, { unique: true });
+droneSchema.index(
+  { simulatorDeviceId: 1 },
+  { unique: true, partialFilterExpression: { simulatorDeviceId: { $type: 'string' } } },
+);
 
 export const Drone = mongoose.models.Drone || mongoose.model('Drone', droneSchema);

@@ -1,3 +1,4 @@
+
 import { Drone, Incident, TimelineEvent } from '../models/index.js';
 import { getFreshnessState } from '@flytbase/shared';
 import { AppError } from '../utils/errors.js';
@@ -135,20 +136,58 @@ export class DroneAssociationService {
     return records.map((record) => toDroneView(record, gateway));
   }
 
+
   async listAvailable({ incident, participant }) {
     authorizeDroneAssociation({ incident, participant });
-    const inventory = (this.gateway?.getDevices() ?? []).filter((device) => device.type === 'drone');
-    console.log('[DEBUG] Gateway devices:', this.gateway?.getDevices());
+
+    const inventory = (this.gateway?.getDevices() ?? [])
+      .filter((device) => device.type === 'drone');
+
     const ids = inventory.map((device) => device.id);
+
     const associated = ids.length
-      ? await queryLean(this.DroneModel.find({ simulatorDeviceId: { $in: ids } }))
+      ? await queryLean(
+          this.DroneModel.find({
+            simulatorDeviceId: { $in: ids },
+          })
+        )
       : [];
-    const associatedIds = new Set(associated.map((record) => record.simulatorDeviceId));
+
+    const incidentIds = [
+      ...new Set(
+        associated.map((record) => record.incidentId.toString())
+      ),
+    ];
+
+    const activeIncidents = incidentIds.length
+      ? await queryLean(
+          this.IncidentModel.find({
+            _id: { $in: incidentIds },
+            status: 'ACTIVE',
+          }).select('_id')
+        )
+      : [];
+
+    const activeIncidentIds = new Set(
+      activeIncidents.map((item) => item._id.toString())
+    );
+
+    const associatedIds = new Set(
+      associated
+        .filter((record) =>
+          activeIncidentIds.has(record.incidentId.toString())
+        )
+        .map((record) => record.simulatorDeviceId)
+    );
+
     return {
       simulatorConnected: Boolean(this.gateway?.connected),
-      drones: inventory.filter((device) => !associatedIds.has(device.id)),
+      drones: inventory.filter(
+        (device) => !associatedIds.has(device.id)
+      ),
     };
   }
+
 
   async associate({ incident, participant, deviceId }) {
     authorizeDroneAssociation({ incident, participant });

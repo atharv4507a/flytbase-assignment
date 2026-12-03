@@ -138,6 +138,7 @@ export class DroneAssociationService {
   async listAvailable({ incident, participant }) {
     authorizeDroneAssociation({ incident, participant });
     const inventory = (this.gateway?.getDevices() ?? []).filter((device) => device.type === 'drone');
+    console.log('[DEBUG] Gateway devices:', this.gateway?.getDevices());
     const ids = inventory.map((device) => device.id);
     const associated = ids.length
       ? await queryLean(this.DroneModel.find({ simulatorDeviceId: { $in: ids } }))
